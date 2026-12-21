@@ -44,6 +44,37 @@
 
     track('deck_opened', { referrer: document.referrer || 'direct', deck: 'winamp' });
 
+    // Telegram alert for Alberto (n8n). Sent once per page load, only after the first
+    // slide change or 5 seconds of visible time, so link previews and bots that load
+    // the page without looking at it do not trigger it. The endpoint only accepts
+    // deck, slug and referrer; filtering and the 30-minute limit live in n8n.
+    // Open any deck once with ?noalert=1 to silence alerts from this browser (?noalert=0 to undo).
+    var ALERT_URL = 'https://n8n.srv1166105.hstgr.cloud/webhook/deck-open-284965130472';
+    var alertSent = false, visibleMs = 0, alertTimer = null;
+    try {
+      if (params.get('noalert') === '1') localStorage.setItem('wrh_noalert', '1');
+      if (params.get('noalert') === '0') localStorage.removeItem('wrh_noalert');
+    } catch(e){}
+    function sendOpenAlert(){
+      if (alertSent) return;
+      alertSent = true;
+      if (alertTimer) clearInterval(alertTimer);
+      try {
+        if (navigator.webdriver) return;
+        if (localStorage.getItem('wrh_noalert') === '1') return;
+      } catch(e){}
+      try {
+        var body = JSON.stringify({ deck: 'winamp', slug: visitor, referrer: document.referrer || '' });
+        var queued = navigator.sendBeacon && navigator.sendBeacon(ALERT_URL, body);
+        if (!queued) fetch(ALERT_URL, { method: 'POST', body: body, keepalive: true, mode: 'no-cors' });
+      } catch(e){}
+    }
+    window.__sendOpenAlert = sendOpenAlert;
+    alertTimer = setInterval(function(){
+      if (document.visibilityState === 'visible') visibleMs += 500;
+      if (visibleMs >= 5000) sendOpenAlert();
+    }, 500);
+
     function getActiveSlide(){
       var s = document.querySelector('section[aria-current="true"], section.active, section.is-active');
       if (s) return s.getAttribute('data-screen-label');
@@ -59,6 +90,7 @@
     function checkSlide(){
       var label = getActiveSlide();
       if (label && label !== currentSlide) {
+        if (currentSlide) sendOpenAlert();
         if (currentSlide) {
           track('slide_exit', { slide: currentSlide, duration_s: Math.round((Date.now()-slideStartedAt)/1000), deck: 'winamp' });
         }
